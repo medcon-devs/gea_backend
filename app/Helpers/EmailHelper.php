@@ -22,7 +22,7 @@ class EmailHelper
 {
     try {
         $mandrill = new ApiClient();
-        $mandrill->setApiKey('md-ijov9tlsxCXJ9lqOuc1fAw'); // Replace with your Mandrill API key
+        $mandrill->setApiKey(env('Mail_CHAIMP_APIKEY')); // Replace with your Mandrill API key
 
         $htmlContent = View::make($view, $data)->render();
         Log::info("------------------1----------------");

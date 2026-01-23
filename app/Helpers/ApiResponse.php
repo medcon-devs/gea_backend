@@ -4,6 +4,7 @@ namespace App\Helpers;
 
 use Illuminate\Http\JsonResponse;
 
+
 class ApiResponse
 {
     public static function success($data, string $message = '', int $code = 200): JsonResponse

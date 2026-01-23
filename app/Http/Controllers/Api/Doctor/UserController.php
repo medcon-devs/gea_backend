@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Controllers\Api;
+namespace App\Http\Controllers\Api\Doctor;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\RegisterRequest;
@@ -34,6 +34,9 @@ class UserController extends Controller
 
         // Generate a verification token
         $validated['verification_token'] = Str::random(64);
+
+        //put the type 
+        $validated['type'] = 3;
 
         // Create user
         $user = User::create($validated);
@@ -328,4 +331,9 @@ public function update(UpdateUserRequest $request)
 
         }
     }
+
 }
+
+
+
+

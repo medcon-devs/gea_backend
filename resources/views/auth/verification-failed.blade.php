@@ -27,7 +27,7 @@
 </body>
 <script>
     setTimeout(function() {
-        window.location.href = 'https://staging.gea-cme.com/hcp/login/';
+        window.location.href = 'https://staging.gea-cme.com/doctor/login/';
     }, 2000);
 </script>
 </html>

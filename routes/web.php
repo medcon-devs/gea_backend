@@ -9,3 +9,16 @@ Route::get('/verify/{token}', [UserController::class, 'verifyEmail'])->name('ver
 Route::get('/', function () {
     return view('welcome');
 });
+
+Route::get('/debug-cloudinary-config', function () {
+    return response()->json([
+        'cloudinary_config' => config('cloudinary'),
+        'cloud_url'         => config('cloudinary.cloud_url'),
+    ]);
+});
+
+Route::get('/debug-cloudinary-disk', function () {
+    return response()->json([
+        'disk' => config('filesystems.disks.cloudinary'),
+    ]);
+});
