@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Controllers\Api\Admin;
+namespace App\Http\Controllers\Api\Doctor\Courses;
 
 use App\Helpers\ApiResponse;
 use App\Http\Controllers\Controller;
@@ -10,7 +10,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Models\Course;
 use Illuminate\Support\Str;
-
 
 class ModuleController extends Controller
 {
@@ -22,8 +21,26 @@ class ModuleController extends Controller
     }
 
     /**
-     * GET /api/modules
-     * Optional: ?course_id=1 to filter by course
+     * Cloudinary folder: GEA/Courses/{course_slug}/Modules/
+     */
+    protected function moduleFolder(Course $course): string
+    {
+        return 'Courses/' . Str::slug($course->title) . '/Modules';
+    }
+
+    protected function deleteIfExists(?string $url): void
+    {
+        if (! $url) return;
+
+        try {
+            $this->cloudinary->deleteByUrl($url);
+        } catch (\Throwable $e) {
+            // optional log
+        }
+    }
+
+    /**
+     * GET /api/modules?course_id=1
      */
     public function index()
     {
@@ -46,20 +63,10 @@ class ModuleController extends Controller
     {
         try {
             $validated = $request->validate([
-                // if you want it required:
                 'course_id' => 'required|integer|exists:courses,id',
-
-                // if you want to support "all modules" when course_id is 0 or missing:
-                // 'course_id' => 'nullable|integer', 
             ]);
 
-            $query = Module::query();
-
-            if (!empty($validated['course_id']) && (int)$validated['course_id'] !== 0) {
-                $query->where('course_id', (int)$validated['course_id']);
-            }
-
-            $modules = $query
+            $modules = Module::where('course_id', (int) $validated['course_id'])
                 ->orderBy('sort_order')
                 ->orderBy('id')
                 ->get();
@@ -74,12 +81,11 @@ class ModuleController extends Controller
 
     /**
      * POST /api/modules
-     *
-     * Body (multipart/form-data):
-     *  - course_id: 1
-     *  - video: [file] (<= 200 MB)
-     *  - length: 120
-     *  - sort_order: 1
+     * multipart/form-data:
+     * - course_id (required)
+     * - video (optional)
+     * - thumbnail (optional)
+     * - sort_order (optional)
      */
     public function store(Request $request)
     {
@@ -87,17 +93,18 @@ class ModuleController extends Controller
             $validated = $request->validate([
                 'course_id'  => 'required|integer|exists:courses,id',
                 'video'      => 'nullable|file|mimetypes:video/mp4,video/quicktime,video/x-msvideo,video/x-matroska,video/webm|max:204800',
+                'thumbnail'  => 'nullable|file|image|max:8192',
                 'sort_order' => 'nullable|integer',
             ]);
 
             $course = Course::findOrFail($validated['course_id']);
+            $folder = $this->moduleFolder($course);
 
             $videoUrl = null;
             $length   = null;
+            $thumbUrl = null;
 
             if ($request->hasFile('video')) {
-                $folder = 'courses/' . Str::slug($course->title); // → GEA/courses/slug
-
                 $upload = $this->cloudinary->uploadFile(
                     $request->file('video'),
                     [
@@ -107,12 +114,25 @@ class ModuleController extends Controller
                 );
 
                 $videoUrl = $upload['secure_url'] ?? $upload['url'] ?? null;
-                $length   = $upload['duration'] ?? null; // 👈 auto length
+                $length   = $upload['duration'] ?? null;
+            }
+
+            if ($request->hasFile('thumbnail')) {
+                $upload = $this->cloudinary->uploadFile(
+                    $request->file('thumbnail'),
+                    [
+                        'folder'        => $folder,
+                        'resource_type' => 'image',
+                    ]
+                );
+
+                $thumbUrl = $upload['secure_url'] ?? $upload['url'] ?? null;
             }
 
             $module = Module::create([
                 'course_id'  => $validated['course_id'],
                 'video'      => $videoUrl,
+                'thumbnail'  => $thumbUrl,
                 'length'     => $length,
                 'sort_order' => $validated['sort_order'] ?? 0,
             ]);
@@ -141,17 +161,16 @@ class ModuleController extends Controller
 
     /**
      * PUT /api/modules/{id}
-     *
-     * Only non-null fields are updated.
-     * Body (multipart/form-data or JSON if no video):
-     *  - course_id? length? sort_order?
-     *  - video? [file] (<= 200 MB) → replaces old video
+     * multipart/form-data or JSON
+     * - course_id (optional)
+     * - video (optional)
+     * - thumbnail (optional)
+     * - sort_order (optional)
      */
     public function updateById(Request $request, int $id)
     {
         try {
             $module = Module::find($id);
-            $course = Course::findOrFail($module->course_id);
 
             if (! $module) {
                 return ApiResponse::error('Module not found', 404);
@@ -160,28 +179,28 @@ class ModuleController extends Controller
             $validated = $request->validate([
                 'course_id'  => 'nullable|integer|exists:courses,id',
                 'video'      => 'nullable|file|mimetypes:video/mp4,video/quicktime,video/x-msvideo,video/x-matroska,video/webm|max:204800',
-                // 'length'     => 'nullable|numeric',
+                'thumbnail'  => 'nullable|file|image|max:8192',
                 'sort_order' => 'nullable|integer',
             ]);
 
+            // Determine which course folder to use:
+            // if course_id is being changed, use the new course title
+            $courseIdToUse = $validated['course_id'] ?? $module->course_id;
+            $course = Course::findOrFail($courseIdToUse);
+            $folder = $this->moduleFolder($course);
+
             $data = [];
 
-            foreach (['course_id',  'sort_order'] as $field) {
+            foreach (['course_id', 'sort_order'] as $field) {
                 if (array_key_exists($field, $validated) && $validated[$field] !== null) {
                     $data[$field] = $validated[$field];
                 }
             }
 
-            // handle video replacement
+            // Replace video
             if ($request->hasFile('video')) {
-                if ($module->video) {
-                    try {
-                        $this->cloudinary->deleteByUrl($module->video);
-                    } catch (\Throwable $e) {
-                        // optional: log, but don't break update
-                    }
-                }
-                $folder = 'courses/' . Str::slug($course->title);
+                $this->deleteIfExists($module->video);
+
                 $upload = $this->cloudinary->uploadFile(
                     $request->file('video'),
                     [
@@ -190,12 +209,27 @@ class ModuleController extends Controller
                     ]
                 );
 
-                $data['video'] = $upload['secure_url'] ?? $upload['url'] ?? null;
+                $data['video']  = $upload['secure_url'] ?? $upload['url'] ?? null;
+                $data['length'] = $upload['duration'] ?? $module->length;
+            }
+
+            // Replace thumbnail
+            if ($request->hasFile('thumbnail')) {
+                $this->deleteIfExists($module->thumbnail);
+
+                $upload = $this->cloudinary->uploadFile(
+                    $request->file('thumbnail'),
+                    [
+                        'folder'        => $folder,
+                        'resource_type' => 'image',
+                    ]
+                );
+
+                $data['thumbnail'] = $upload['secure_url'] ?? $upload['url'] ?? null;
             }
 
             if (! empty($data)) {
-                $module->fill($data);
-                $module->save();
+                $module->fill($data)->save();
             }
 
             return ApiResponse::success($module, 'Module updated successfully');
@@ -218,14 +252,9 @@ class ModuleController extends Controller
                 return ApiResponse::error('Module not found', 404);
             }
 
-            // delete video from Cloudinary if stored
-            if ($module->video) {
-                try {
-                    $this->cloudinary->deleteByUrl($module->video);
-                } catch (\Throwable $e) {
-                    // optional: log
-                }
-            }
+            // delete assets
+            $this->deleteIfExists($module->video);
+            $this->deleteIfExists($module->thumbnail);
 
             // clear relations
             $module->userModules()->delete();

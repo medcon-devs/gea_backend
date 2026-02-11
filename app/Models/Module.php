@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class Module extends Model
 {
-    protected $fillable = ['course_id','video','length','sort_order'];
+    protected $fillable = ['course_id','video','thumbnail','length','sort_order'];
 
     public function course()
     {

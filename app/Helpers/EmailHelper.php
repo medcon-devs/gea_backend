@@ -19,58 +19,56 @@ class EmailHelper
      * @param string|null $cc   CC email address
      */
     public static function sendEmail(string $to, array $data, string $view, string $subject, array $attachments = [], ?string $cc = null): bool
-{
-    try {
-        $mandrill = new ApiClient();
-        $mandrill->setApiKey(env('Mail_CHAIMP_APIKEY')); // Replace with your Mandrill API key
+    {
+        try {
+            $mandrill = new ApiClient();
+            $mandrill->setApiKey(config('mandrill.apikey')); // Replace with your Mandrill API key
 
-        $htmlContent = View::make($view, $data)->render();
-        Log::info("------------------1----------------");
+            $htmlContent = View::make($view, $data)->render();
+            Log::info("------------------1----------------");
 
-        $toList = [
-            ['email' => $to, 'name' => 'Majd', 'type' => 'to']
-        ];
-        Log::info("------------------2----------------");
+            $toList = [
+                ['email' => $to, 'name' => 'Majd', 'type' => 'to']
+            ];
+            Log::info("------------------2----------------");
 
-        if ($cc) {
-            $toList[] = ['email' => $cc, 'type' => 'cc'];
-        }
-
-        Log::info("------------------3----------------");
-
-        $mandrillAttachments = [];
-        foreach ($attachments as $filePath) {
-            if (file_exists($filePath)) {
-                $mandrillAttachments[] = [
-                    'type' => mime_content_type($filePath),
-                    'name' => basename($filePath),
-                    'content' => base64_encode(file_get_contents($filePath)),
-                ];
+            if ($cc) {
+                $toList[] = ['email' => $cc, 'type' => 'cc'];
             }
+
+            Log::info("------------------3----------------");
+
+            $mandrillAttachments = [];
+            foreach ($attachments as $filePath) {
+                if (file_exists($filePath)) {
+                    $mandrillAttachments[] = [
+                        'type' => mime_content_type($filePath),
+                        'name' => basename($filePath),
+                        'content' => base64_encode(file_get_contents($filePath)),
+                    ];
+                }
+            }
+
+            Log::info("------------------4----------------");
+
+            $mandrill->messages->send([
+                'message' => [
+                    'from_email' => 'info@gea-cme.com',
+                    'from_name'  => 'GEA-CME',
+                    'to'         => $toList,
+                    'subject'    => 'GEA - ' . $subject,
+                    'html'       => $htmlContent,
+                    'attachments' => $mandrillAttachments,
+                ],
+            ]);
+
+            Log::info("------------------5----------------");
+            Log::info("Email sent successfully to " . $to);
+
+            return true;
+        } catch (\Exception $e) {
+            Log::error('Mandrill Error: ' . $e->getMessage());
+            return false;
         }
-
-        Log::info("------------------4----------------");
-
-        $mandrill->messages->send([
-            'message' => [
-                'from_email' => 'info@gea-cme.com',
-                'from_name'  => 'GEA-CME',
-                'to'         => $toList,
-                'subject'    => 'GEA - ' . $subject,
-                'html'       => $htmlContent,
-                'attachments'=> $mandrillAttachments,
-            ],
-        ]);
-
-        Log::info("------------------5----------------");
-        Log::info("Email sent successfully to " . $to);
-
-        return true;
-
-    } catch (\Exception $e) {
-        Log::error('Mandrill Error: ' . $e->getMessage());
-        return false;
     }
-}
-
 }

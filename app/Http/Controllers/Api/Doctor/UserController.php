@@ -216,7 +216,7 @@ public function update(UpdateUserRequest $request)
         $token = JWTAuth::fromUser($user);
         // $url = "http://localhost:3000/hcp/resetpassword?session_id=" . $token; // Include the token
         // $url = "http://localhost:3000/hcp/resetpassword/" . $token; // Include the token
-        $url = "https://staging.gea-cme.com/hcp/resetpassword?session_id=" . $token; // Include the token
+        $url = "https://staging.gea-cme.com/doctor/resetpassword?session_id=" . $token; // Include the token
 
         $emailSent = EmailHelper::sendEmail(
             $user->email,

@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class Category extends Model
 {
-    protected $fillable = ['text','sort_order'];
+    protected $fillable = ['text', 'sort_order'];
 
     public function courses()
     {
@@ -22,6 +22,16 @@ class Category extends Model
             'mythbusters_categories',
             'category_id',
             'mythbusters_id'
+        )->select('categories.id', 'categories.text')->as('pivot')->withPivot([]);
+    }
+
+    public function radars()
+    {
+        return $this->belongsToMany(
+           Radar::class,
+            'radar_categories',
+            'category_id',
+            'radar_id'
         );
     }
 }

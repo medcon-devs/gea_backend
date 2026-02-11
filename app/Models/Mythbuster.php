@@ -11,7 +11,8 @@ class Mythbuster extends Model
         'short_desc',
         'overview',
         'video',
-        'thumbnail',
+        'small_thumbnail',
+        'big_thumbnail',
     ];
 
     public function categories()

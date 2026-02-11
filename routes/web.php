@@ -1,7 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\Api\UserController;
+use App\Http\Controllers\Api\Doctor\UserController;
 
 
 Route::get('/verify/{token}', [UserController::class, 'verifyEmail'])->name('verify.email');

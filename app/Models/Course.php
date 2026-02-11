@@ -7,7 +7,22 @@ use Illuminate\Database\Eloquent\Model;
 class Course extends Model
 {
     protected $fillable = [
-        'title','accredite','image','cme_point','interoduction','target_audience'
+        'title',
+        'accredite',
+        'small_thumbnail',
+        'big_thumbnail',
+        'certificate',
+        'certificate_thumbnail',
+        'cme_point',
+        'interoduction',
+        'target_audience',
+
+        // ✅ certificate layout
+        'certificate_name_x',
+        'certificate_name_y',
+        'certificate_name_font_size',
+        'certificate_name_align',
+        'certificate_name_page',
     ];
 
     public function modules()
@@ -45,6 +60,11 @@ class Course extends Model
     }
 
     public function enrollments()
+    {
+        return $this->hasMany(UserCourse::class);
+    }
+
+    public function userCourses()
     {
         return $this->hasMany(UserCourse::class);
     }

@@ -6,8 +6,13 @@ use Illuminate\Database\Eloquent\Model;
 
 class UserCompletedQuiz extends Model
 {
-    protected $table = 'user_completed_quizes'; // table name kept as-is
-    protected $fillable = ['user_id','quiz_id'];
+    protected $table = 'user_completed_quizes';
+
+    protected $fillable = ['user_id','quiz_id','answers'];
+
+    protected $casts = [
+        'answers' => 'array', // ✅ array of strings
+    ];
 
     public function user()
     {

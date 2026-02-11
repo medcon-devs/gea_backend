@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Controllers\Api\Admin;
+namespace App\Http\Controllers\Api\Doctor\Courses;
 
 use App\Helpers\ApiResponse;
 use App\Http\Controllers\Controller;
@@ -8,6 +8,8 @@ use App\Models\Quiz;
 use App\Models\QuizOption;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Models\UserCompletedQuiz;
+use Illuminate\Support\Facades\Auth;
 
 class QuizController extends Controller
 {
@@ -228,6 +230,41 @@ class QuizController extends Controller
             });
 
             return ApiResponse::success(null, 'Quiz deleted successfully', 200);
+        } catch (\Throwable $e) {
+            return ApiResponse::error($e->getMessage(), 500);
+        }
+    }
+
+    public function complete(Request $request, int $id)
+    {
+        try {
+            $quiz = Quiz::with('options')->find($id);
+
+            if (! $quiz) {
+                return ApiResponse::error('Quiz not found', 404);
+            }
+
+            $validated = $request->validate([
+                'answers'   => 'required|array|min:1',
+                'answers.*' => 'required|string|max:500',
+            ]);
+
+            $userId = Auth::id();
+
+            // ✅ store or update completion (unique per user+quiz)
+            $completion = UserCompletedQuiz::updateOrCreate(
+                [
+                    'user_id' => $userId,
+                    'quiz_id' => $quiz->id,
+                ],
+                [
+                    'answers' => $validated['answers'],
+                ]
+            );
+
+            return ApiResponse::success($completion, 'Quiz marked as completed successfully');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return ApiResponse::error('Validation error', 422, $e->errors());
         } catch (\Throwable $e) {
             return ApiResponse::error($e->getMessage(), 500);
         }
