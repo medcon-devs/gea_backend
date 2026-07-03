@@ -10,6 +10,7 @@ class Radar extends Model
         'banner',
         'title',
         'content',
+        'source_url',
         'published_at',
     ];
 

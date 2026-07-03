@@ -14,6 +14,12 @@ use App\Http\Controllers\Api\Doctor\RadarController;
 use App\Http\Controllers\Api\Doctor\Courses\CertificateController;
 use App\Http\Controllers\Api\Doctor\Courses\UserCourseController;
 use App\Http\Controllers\Api\Doctor\Courses\CourseActionsController;
+use App\Http\Controllers\Api\Doctor\Lives\GeaLiveController;
+use App\Http\Controllers\Api\Doctor\HomeController;
+use App\Http\Controllers\Api\ContactUsController;
+use App\Http\Controllers\Api\Doctor\Lives\GeaLiveRegistrationController;
+use App\Http\Controllers\Api\NotificationController;
+use App\Http\Controllers\Api\Doctor\Lives\GeaLiveRegistrationQuestionController;
 
 /*
 |--------------------------------------------------------------------------
@@ -75,6 +81,24 @@ Route::prefix('doctor')
 
         Route::get('verify/{token}', [UserController::class, 'verifyEmail'])->name('verify.email');
         Route::get('resend-verification', [UserController::class, 'resendVerification'])->name('resend.verification');
+        Route::post('contact-us', [ContactUsController::class, 'store']);
+        Route::get('home', [HomeController::class, 'indexH']);
+        Route::get('reels', [ReelController::class, 'index']);
+
+
+
+        Route::get('mythbusters', [MythbusterController::class, 'index']);
+        Route::get('mythbusters/{id}', [MythbusterController::class, 'show']);
+        Route::get('mythbusters-cats', [MythbusterController::class, 'CatsMyth']);
+
+
+        Route::get('radars', [RadarController::class, 'index']);
+        Route::get('radars/{id}', [RadarController::class, 'show']);
+        Route::get('radars-cats', [RadarController::class, 'RadarsCats']);
+
+
+
+        
     });
 
 
@@ -95,15 +119,7 @@ Route::prefix('doctor')
         Route::get('course-categories', [CategoryController::class, 'usedInCourses']);
 
 
-        Route::get('reels', [ReelController::class, 'index']);
-        Route::get('mythbusters', [MythbusterController::class, 'index']);
-        Route::get('mythbusters/{id}', [MythbusterController::class, 'show']);
-        Route::get('mythbusters-cats', [MythbusterController::class, 'CatsMyth']);
-       
-
-        Route::get('radars', [RadarController::class, 'index']);
-        Route::get('radars/{id}', [RadarController::class, 'show']);
-        Route::get('radars-cats', [RadarController::class, 'RadarsCats']);
+        
 
         Route::post('user-courses/{userCourse}/generate-certificate', [CertificateController::class, 'generateAndSend']);
         Route::post('user-courses', [UserCourseController::class, 'store']);
@@ -120,7 +136,7 @@ Route::prefix('doctor')
         Route::post('start-course/{course}', [CourseActionsController::class, 'start']);
         Route::post('complete-module/{course}', [CourseActionsController::class, 'completeModule']);
         Route::post('submit-quiz/{course}', [CourseActionsController::class, 'submitQuizAndGetCertificate']);
-        Route::post('bookmark-course/{course}',[CourseActionsController::class,'toggleBookmark']);
+        Route::post('bookmark-course/{course}', [CourseActionsController::class, 'toggleBookmark']);
 
 
 
@@ -128,6 +144,20 @@ Route::prefix('doctor')
 
 
 
+        Route::post('lives/{id}/register', [GeaLiveRegistrationController::class, 'register']);
+        Route::get('my/live-registrations', [GeaLiveRegistrationController::class, 'myRegistrations']);
+        Route::get('lives', [GeaLiveController::class, 'getAllForDoctors']);
+
+        Route::get('lives/{id}/show', [GeaLiveController::class, 'showForDoctor']);
+
+       
+        Route::get('layout', [HomeController::class, 'layout']);
+
+
+        Route::get('notifications', [NotificationController::class, 'getnotifys']);
+        Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
+        Route::post('notifications/{id}/read', [NotificationController::class, 'markAsRead']);
+        Route::post('notifications/read-all', [NotificationController::class, 'markAllAsRead']);
     });
 
 
@@ -169,6 +199,7 @@ Route::prefix('admin')
         Route::post('modules/by-course', [ModuleController::class, 'indexByCourse']);
 
         Route::apiResource('quizes', QuizController::class);
+        Route::post('quizes/bulk', [QuizController::class, 'storeBulk']);
         Route::post('quizes-update/{id}', [QuizController::class, 'updateById']);
         Route::post('quizes/by-course', [QuizController::class, 'indexByCourse']);
 
@@ -183,6 +214,32 @@ Route::prefix('admin')
         Route::apiResource('radars', RadarController::class);
         Route::post('radars-update/{id}', [RadarController::class, 'updateById']);
         Route::get('radars-cats', [RadarController::class, 'RadarsCats']);
+
+
+        Route::post('lives', [GeaLiveController::class, 'store']);
+        Route::post('lives-update/{id}', [GeaLiveController::class, 'update']);
+        Route::delete('lives/{id}', [GeaLiveController::class, 'destroy']);
+
+        Route::post('lives/{id}/benefits', [GeaLiveController::class, 'upsertBenefits']);
+        Route::post('lives/{id}/faculties', [GeaLiveController::class, 'upsertFaculties']);
+
+
+        Route::get('lives', [GeaLiveController::class, 'index']);
+        Route::get('lives/{id}', [GeaLiveController::class, 'show']);
+
+        Route::post('lives/{id}/recordings', [GeaLiveController::class, 'upsertRecordings']);
+        Route::delete('lives/{liveId}/recordings/{recordingId}', [GeaLiveController::class, 'deleteRecording']);
+        Route::post('notifications/send', [NotificationController::class, 'send']);
+
+
+        Route::get('lives/{liveId}/registration-questions', [GeaLiveRegistrationQuestionController::class, 'indexById']);
+        // Route::get('lives/{liveId}/registration-questions/public', [GeaLiveRegistrationQuestionController::class, 'publicList']);
+
+        Route::post('lives/{liveId}/registration-questions', [GeaLiveRegistrationQuestionController::class, 'store']);
+        Route::patch('lives/{liveId}/registration-questions/{questionId}', [GeaLiveRegistrationQuestionController::class, 'update']);
+        Route::delete('lives/{liveId}/registration-questions/{questionId}', [GeaLiveRegistrationQuestionController::class, 'destroy']);
+
+        Route::post('lives/{liveId}/registration-questions/bulk', [GeaLiveRegistrationQuestionController::class, 'bulkUpsert']);
     });
 
 

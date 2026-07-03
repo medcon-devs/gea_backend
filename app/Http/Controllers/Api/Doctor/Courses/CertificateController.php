@@ -38,7 +38,7 @@ class CertificateController extends Controller
         try {
             $this->cloudinary->deleteByUrl($url);
         } catch (\Throwable $e) {
-            // optional: log
+            // optional log
         }
     }
 
@@ -59,8 +59,11 @@ class CertificateController extends Controller
 
     /**
      * POST/PUT /api/courses/{courseId}/certificate
-     * Upload/replace certificate PDF + certificate thumbnail (optional)
-     * And can also set layout params (optional)
+     * ✅ Upload/replace certificate TEMPLATE as IMAGE
+     * ✅ Optional: certificate_thumbnail (image)
+     * ✅ Optional: layout params
+     *
+     * Note: we store the template image URL in courses.certificate (same column to avoid DB refactor)
      */
     public function upsert(Request $request, int $courseId)
     {
@@ -71,15 +74,17 @@ class CertificateController extends Controller
             }
 
             $validated = $request->validate([
-                // files (optional)
-                'certificate'            => 'nullable|file|mimes:pdf|max:20480',
+                // ✅ template image (instead of pdf)
+                'certificate'            => 'nullable|file|image|max:8192',
                 'certificate_thumbnail'  => 'nullable|file|image|max:8192',
 
-                // layout (optional)
+                // layout
                 'certificate_name_x'         => 'nullable|numeric',
                 'certificate_name_y'         => 'nullable|numeric',
                 'certificate_name_font_size' => 'nullable|integer|min:1|max:200',
                 'certificate_name_align'     => 'nullable|in:left,center,right',
+
+                // optional (keep if you want; not used for image templates)
                 'certificate_name_page'      => 'nullable|integer|min:1|max:50',
             ]);
 
@@ -87,11 +92,12 @@ class CertificateController extends Controller
 
             $data = [];
 
-            // Replace certificate PDF if provided
+            // Replace template IMAGE if provided
             if ($request->hasFile('certificate')) {
                 $this->deleteIfExists($course->certificate);
 
-                $data['certificate'] = $this->upload($request, 'certificate', $folder, 'raw');
+                // store template image URL into courses.certificate
+                $data['certificate'] = $this->upload($request, 'certificate', $folder, 'image');
             }
 
             // Replace certificate thumbnail if provided
@@ -101,27 +107,22 @@ class CertificateController extends Controller
                 $data['certificate_thumbnail'] = $this->upload($request, 'certificate_thumbnail', $folder, 'image');
             }
 
-            // Layout fields (only update if provided)
-            foreach (
-                [
-                    'certificate_name_x',
-                    'certificate_name_y',
-                    'certificate_name_font_size',
-                    'certificate_name_align',
-                    'certificate_name_page',
-                ] as $field
-            ) {
+            // Layout fields
+            foreach ([
+                'certificate_name_x',
+                'certificate_name_y',
+                'certificate_name_font_size',
+                'certificate_name_align',
+                'certificate_name_page',
+            ] as $field) {
                 if (array_key_exists($field, $validated) && $validated[$field] !== null) {
                     $data[$field] = $validated[$field];
                 }
             }
 
             if (! empty($data)) {
-                // default page to 1 if align/x/y/font provided but page not set
-                if (
-                    (isset($data['certificate_name_x']) || isset($data['certificate_name_y']) || isset($data['certificate_name_font_size']) || isset($data['certificate_name_align']))
-                    && ! isset($data['certificate_name_page'])
-                ) {
+                // if page not provided, keep old/default
+                if (!isset($data['certificate_name_page'])) {
                     $data['certificate_name_page'] = $course->certificate_name_page ?? 1;
                 }
 
@@ -136,10 +137,6 @@ class CertificateController extends Controller
         }
     }
 
-    /**
-     * PUT /api/courses/{courseId}/certificate/layout
-     * Update ONLY layout params (no files)
-     */
     public function updateLayout(Request $request, int $courseId)
     {
         try {
@@ -153,7 +150,6 @@ class CertificateController extends Controller
                 'certificate_name_y'         => 'required|numeric',
                 'certificate_name_font_size' => 'required|integer|min:1|max:200',
                 'certificate_name_align'     => 'required|in:left,center,right',
-                'certificate_name_page'      => 'nullable|integer|min:1|max:50',
             ]);
 
             $course->fill([
@@ -161,7 +157,6 @@ class CertificateController extends Controller
                 'certificate_name_y'         => $validated['certificate_name_y'],
                 'certificate_name_font_size' => $validated['certificate_name_font_size'],
                 'certificate_name_align'     => $validated['certificate_name_align'],
-                'certificate_name_page'      => $validated['certificate_name_page'] ?? ($course->certificate_name_page ?? 1),
             ])->save();
 
             return ApiResponse::success($course->fresh(), 'Certificate layout updated successfully');
@@ -172,10 +167,6 @@ class CertificateController extends Controller
         }
     }
 
-    /**
-     * DELETE /api/courses/{courseId}/certificate
-     * Deletes certificate PDF + thumbnail and clears layout fields (optional)
-     */
     public function destroy(int $courseId)
     {
         try {
@@ -184,7 +175,7 @@ class CertificateController extends Controller
                 return ApiResponse::error('Course not found', 404);
             }
 
-            $this->deleteIfExists($course->certificate);
+            $this->deleteIfExists($course->certificate); // template image
             $this->deleteIfExists($course->certificate_thumbnail);
 
             $course->fill([
@@ -208,73 +199,58 @@ class CertificateController extends Controller
         UserCourse $userCourse,
         CertificateService $certificateService
     ) {
-
         $request->validate([
             'user_score' => 'required|string|max:50',
         ]);
+
         $user = Auth::user();
 
-        // 🔐 ownership check
         if ($userCourse->user_id !== $user->id) {
-            return response()->json([
-                'message' => 'Unauthorized'
-            ], 403);
+            return response()->json(['message' => 'Unauthorized'], 403);
         }
 
-        // ✅ course must be completed
-        if ($userCourse->status !== 3) {
-            return response()->json([
-                'message' => 'Course not completed yet'
-            ], 422);
+        // ✅ you use 3 as completed in your code
+        if ((int)$userCourse->status !== 3) {
+            return response()->json(['message' => 'Course not completed yet'], 422);
         }
 
         $course = $userCourse->course;
 
-        // ✅ certificate template must exist
-        if (!$course->certificate) {
-            return response()->json([
-                'message' => 'Certificate template not configured'
-            ], 422);
+        // ✅ template image must exist
+        if (! $course->certificate) {
+            return response()->json(['message' => 'Certificate template not configured'], 422);
         }
 
         try {
-            // 1️⃣ Generate PDF + upload
-            $result = $certificateService->generate(
-                course: $course,
-                user: $user
-            );
+            $result = $certificateService->generateFromImageTemplate($course, $user);
 
-            // 2️⃣ Save to user_courses
             $userCourse->update([
-                'user_score'       => $request->user_score,
-                'certificate_url'  => $result['url'],
+                'user_score'      => $request->user_score,
+                'certificate_url' => $result['url'],
             ]);
 
+            // EmailHelper::sendEmail(
+            //     to: $user->email,
+                //    toName: $user->name,
+            //     data: [
+            //         'name'   => $user->name,
+            //         'course' => $course->title,
+            //         'score'  => $request->user_score,
+            //     ],
+            //     view: 'emails.certificate',
+            //     subject: 'Your Course Certificate',
+            //     attachments: [$result['local_path']]
+            // );
 
-
-            // 3️⃣ Send email with attachment
-            EmailHelper::sendEmail(
-                to: $user->email,
-                data: [
-                    'name' => $user->name,
-                    'course' => $course->title,
-                ],
-                view: 'emails.certificate',
-                subject: 'Your Course Certificate',
-                attachments: [$result['local_path']]
-            );
-
-            // optional cleanup
             @unlink($result['local_path']);
 
             return response()->json([
                 'message' => 'Certificate generated and sent successfully',
                 'certificate_url' => $result['url'],
+                'certificate_thumbnail' => $course->certificate_thumbnail
             ]);
         } catch (\Throwable $e) {
-            Log::error('Certificate generation failed', [
-                'error' => $e->getMessage()
-            ]);
+            Log::error('Certificate generation failed', ['error' => $e->getMessage()]);
 
             return response()->json([
                 'message' => 'Failed to generate certificate'
@@ -294,28 +270,28 @@ class CertificateController extends Controller
             ->has('modules')
             ->whereHas('userCourses', function ($q) use ($user) {
                 $q->where('user_id', $user->id)
-                    ->whereNotNull('certificate_url'); // ✅ only with certificate
+                  ->whereNotNull('certificate_url');
             })
             ->with([
                 'categories:id,text',
                 'userCourses' => function ($q) use ($user) {
                     $q->where('user_id', $user->id)
-                        ->whereNotNull('certificate_url')
-                        ->select(['id', 'user_id', 'course_id', 'status', 'user_score', 'certificate_url', 'completed_at']);
+                      ->whereNotNull('certificate_url')
+                      ->select(['id','user_id','course_id','status','user_score','certificate_url','completed_at']);
                 },
             ])
             ->orderByDesc('id')
             ->paginate($perPage);
 
         $items = $paginator->getCollection()->map(function (Course $course) {
-            $uc = $course->userCourses->first(); // guaranteed exists
+            $uc = $course->userCourses->first();
 
             return [
                 'id'              => $course->id,
                 'title'           => $course->title,
                 'accredite'       => $course->accredite,
                 'thumbnail'       => $course->small_thumbnail,
-                'status'          => (int) $uc->status, // 1/2/3
+                'status'          => (int) $uc->status,
                 'user_score'      => $uc->user_score,
                 'certificate_url' => $uc->certificate_url,
                 'completed_at'    => $uc->completed_at,

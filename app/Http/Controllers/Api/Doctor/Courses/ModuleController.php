@@ -7,7 +7,6 @@ use App\Http\Controllers\Controller;
 use App\Models\Module;
 use App\Services\CloudinaryService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use App\Models\Course;
 use Illuminate\Support\Str;
 
@@ -83,6 +82,8 @@ class ModuleController extends Controller
      * POST /api/modules
      * multipart/form-data:
      * - course_id (required)
+     * - title (required)
+     * - description (optional)
      * - video (optional)
      * - thumbnail (optional)
      * - sort_order (optional)
@@ -91,10 +92,13 @@ class ModuleController extends Controller
     {
         try {
             $validated = $request->validate([
-                'course_id'  => 'required|integer|exists:courses,id',
-                'video'      => 'nullable|file|mimetypes:video/mp4,video/quicktime,video/x-msvideo,video/x-matroska,video/webm|max:204800',
-                'thumbnail'  => 'nullable|file|image|max:8192',
-                'sort_order' => 'nullable|integer',
+                'course_id'    => 'required|integer|exists:courses,id',
+                'title'        => 'required|string',
+                'description'  => 'nullable|string',
+
+                'video'        => 'nullable|file|mimetypes:video/mp4,video/quicktime,video/x-msvideo,video/x-matroska,video/webm|max:204800',
+                'thumbnail'    => 'nullable|file|image|max:8192',
+                'sort_order'   => 'nullable|integer',
             ]);
 
             $course = Course::findOrFail($validated['course_id']);
@@ -130,11 +134,14 @@ class ModuleController extends Controller
             }
 
             $module = Module::create([
-                'course_id'  => $validated['course_id'],
-                'video'      => $videoUrl,
-                'thumbnail'  => $thumbUrl,
-                'length'     => $length,
-                'sort_order' => $validated['sort_order'] ?? 0,
+                'course_id'    => $validated['course_id'],
+                'title'        => $validated['title'],
+                'description'  => $validated['description'] ?? null,
+
+                'video'        => $videoUrl,
+                'thumbnail'    => $thumbUrl,
+                'length'       => $length,
+                'sort_order'   => $validated['sort_order'] ?? 0,
             ]);
 
             return ApiResponse::success($module, 'Module created successfully', 201);
@@ -163,6 +170,8 @@ class ModuleController extends Controller
      * PUT /api/modules/{id}
      * multipart/form-data or JSON
      * - course_id (optional)
+     * - title (optional)
+     * - description (optional)
      * - video (optional)
      * - thumbnail (optional)
      * - sort_order (optional)
@@ -177,21 +186,23 @@ class ModuleController extends Controller
             }
 
             $validated = $request->validate([
-                'course_id'  => 'nullable|integer|exists:courses,id',
-                'video'      => 'nullable|file|mimetypes:video/mp4,video/quicktime,video/x-msvideo,video/x-matroska,video/webm|max:204800',
-                'thumbnail'  => 'nullable|file|image|max:8192',
-                'sort_order' => 'nullable|integer',
+                'course_id'    => 'nullable|integer|exists:courses,id',
+                'title'        => 'nullable|string',
+                'description'  => 'nullable|string',
+
+                'video'        => 'nullable|file|mimetypes:video/mp4,video/quicktime,video/x-msvideo,video/x-matroska,video/webm|max:204800',
+                'thumbnail'    => 'nullable|file|image|max:8192',
+                'sort_order'   => 'nullable|integer',
             ]);
 
             // Determine which course folder to use:
-            // if course_id is being changed, use the new course title
             $courseIdToUse = $validated['course_id'] ?? $module->course_id;
             $course = Course::findOrFail($courseIdToUse);
             $folder = $this->moduleFolder($course);
 
             $data = [];
 
-            foreach (['course_id', 'sort_order'] as $field) {
+            foreach (['course_id', 'title', 'description', 'sort_order'] as $field) {
                 if (array_key_exists($field, $validated) && $validated[$field] !== null) {
                     $data[$field] = $validated[$field];
                 }
@@ -232,7 +243,7 @@ class ModuleController extends Controller
                 $module->fill($data)->save();
             }
 
-            return ApiResponse::success($module, 'Module updated successfully');
+            return ApiResponse::success($module->fresh(), 'Module updated successfully');
         } catch (\Illuminate\Validation\ValidationException $e) {
             return ApiResponse::error('Validation error', 422, $e->errors());
         } catch (\Throwable $e) {

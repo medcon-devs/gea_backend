@@ -17,9 +17,16 @@ use Illuminate\Http\Request;
 use App\Helpers\EmailHelper;
 use Illuminate\Support\Str;
 use Tymon\JWTAuth\Exceptions\JWTException;
+use App\Services\NotificationService;
 
 class UserController extends Controller
 {
+    private NotificationService $notifications;
+
+    public function __construct(NotificationService $notifications)
+    {
+        $this->notifications = $notifications;
+    }
     public function signup(RegisterRequest $request)
     {
         $validated = $request->validated();
@@ -48,8 +55,9 @@ class UserController extends Controller
         $verifyUrl = url('/verify/' . $user->verification_token);
         EmailHelper::sendEmail(
             $user->email,
+            $user->name,
             [
-                'name' => $user->first_name,
+                'name' => $user->name,
                 'url'  => $verifyUrl,
             ],
             'emails.verify', // Blade view
@@ -90,8 +98,9 @@ class UserController extends Controller
                 $verifyUrl = url('/verify/' . $user->verification_token);
                 EmailHelper::sendEmail(
                     $user->email,
+                    $user->name,
                     [
-                        'name' => $user->first_name,
+                        'name' => $user->name,
                         'url'  => $verifyUrl,
                     ],
                     'emails.verify',
@@ -113,89 +122,91 @@ class UserController extends Controller
     }
 
 
-//     public function update(UpdateUserRequest $request)
-// {
-//     $user = User::findOrFail($request->id);
-//     $validated = $request->validated();
+    //     public function update(UpdateUserRequest $request)
+    // {
+    //     $user = User::findOrFail($request->id);
+    //     $validated = $request->validated();
 
-//     Log::info('Updating user:', $validated);
+    //     Log::info('Updating user:', $validated);
 
-//     $user->update($validated);
+    //     $user->update($validated);
 
-//     if (isset($validated['subscribed_newsletter']) && $validated['subscribed_newsletter']) {
-//         $emailSent = EmailHelper::sendEmail(
-//             $user->email,
-//             ['name' => $user->name,],
-//             'emails.newsletter-subscribed',
-//             'Thanks for Subscribing to our Newsletter'
-//         );
-//     }
+    //     if (isset($validated['subscribed_newsletter']) && $validated['subscribed_newsletter']) {
+    //         $emailSent = EmailHelper::sendEmail(
+    //             $user->email,
+    //             ['name' => $user->name,],
+    //             'emails.newsletter-subscribed',
+    //             'Thanks for Subscribing to our Newsletter'
+    //         );
+    //     }
 
-//     return ApiResponse::success([
-//         'user' => $user->fresh()
-//     ], 'User updated successfully.');
-// }
+    //     return ApiResponse::success([
+    //         'user' => $user->fresh()
+    //     ], 'User updated successfully.');
+    // }
 
-public function update(UpdateUserRequest $request)
-{
-    $validated = $request->validated();
-    Log::info('Update request received:', $validated);
+    public function update(UpdateUserRequest $request)
+    {
+        $validated = $request->validated();
+        Log::info('Update request received:', $validated);
 
-    // Case 1️⃣: If payload contains 'id' → normal user profile update
-    if (isset($validated['id'])) {
-        $user = User::find($validated['id']);
+        // Case 1️⃣: If payload contains 'id' → normal user profile update
+        if (isset($validated['id'])) {
+            $user = User::find($validated['id']);
 
-        if (!$user) {
-            return ApiResponse::error('User not found.', 404);
+            if (!$user) {
+                return ApiResponse::error('User not found.', 404);
+            }
+
+            $user->update($validated);
+
+            if (!empty($validated['subscribed_newsletter'])) {
+                EmailHelper::sendEmail(
+                    $user->email,
+                    $user->name,
+                    ['name' => $user->name],
+                    'emails.newsletter-subscribed',
+                    'Thanks for Subscribing to our Newsletter'
+                );
+            }
+
+            return ApiResponse::success([
+                'user' => $user->fresh()
+            ], 'User updated successfully.');
         }
 
-        $user->update($validated);
+        // Case 2️⃣: No ID, but 'email' is present → newsletter subscription request
+        if (isset($validated['email'])) {
+            $user = User::where('email', $validated['email'])->first();
 
-        if (!empty($validated['subscribed_newsletter'])) {
+            if (!$user) {
+                return ApiResponse::error('Email not found. Please put the registered email or register first.', 404);
+            }
+
+            // If user already subscribed
+            if ($user->subscribed_newsletter) {
+                return ApiResponse::error('You are already subscribed to our newsletter.', 400);
+            }
+
+            // Otherwise, subscribe and send confirmation email
+            $user->update(['subscribed_newsletter' => true]);
+
             EmailHelper::sendEmail(
                 $user->email,
+                $user->name,
                 ['name' => $user->name],
                 'emails.newsletter-subscribed',
                 'Thanks for Subscribing to our Newsletter'
             );
+
+            return ApiResponse::success([
+                'user' => $user->fresh()
+            ], 'Successfully subscribed to newsletter.');
         }
 
-        return ApiResponse::success([
-            'user' => $user->fresh()
-        ], 'User updated successfully.');
+        // Case 3️⃣: Neither ID nor Email provided → invalid request
+        return ApiResponse::error('Invalid request. Please provide an ID or email.', 400);
     }
-
-    // Case 2️⃣: No ID, but 'email' is present → newsletter subscription request
-    if (isset($validated['email'])) {
-        $user = User::where('email', $validated['email'])->first();
-
-        if (!$user) {
-            return ApiResponse::error('Email not found. Please put the registered email or register first.', 404);
-        }
-
-        // If user already subscribed
-        if ($user->subscribed_newsletter) {
-            return ApiResponse::error('You are already subscribed to our newsletter.', 400);
-        }
-
-        // Otherwise, subscribe and send confirmation email
-        $user->update(['subscribed_newsletter' => true]);
-
-        EmailHelper::sendEmail(
-            $user->email,
-            ['name' => $user->name],
-            'emails.newsletter-subscribed',
-            'Thanks for Subscribing to our Newsletter'
-        );
-
-        return ApiResponse::success([
-            'user' => $user->fresh()
-        ], 'Successfully subscribed to newsletter.');
-    }
-
-    // Case 3️⃣: Neither ID nor Email provided → invalid request
-    return ApiResponse::error('Invalid request. Please provide an ID or email.', 400);
-}
 
 
 
@@ -216,10 +227,11 @@ public function update(UpdateUserRequest $request)
         $token = JWTAuth::fromUser($user);
         // $url = "http://localhost:3000/hcp/resetpassword?session_id=" . $token; // Include the token
         // $url = "http://localhost:3000/hcp/resetpassword/" . $token; // Include the token
-        $url = "https://staging.gea-cme.com/doctor/resetpassword?session_id=" . $token; // Include the token
+        $url = "https://gea-cme.com/doctor/resetpassword?session_id=" . $token; // Include the token
 
         $emailSent = EmailHelper::sendEmail(
             $user->email,
+            $user->name,
             ['name' => $user->name, 'url' => $url],
             'emails.forgot-password',
             'Reset Your GEA Password'
@@ -251,6 +263,7 @@ public function update(UpdateUserRequest $request)
 
         $emailSent = EmailHelper::sendEmail(
             $user->email,
+            $user->name,
             ['name' => $user->name, 'url' => $url],
             'emails.forgot-password',
             'Reset Your GEA Password'
@@ -265,11 +278,26 @@ public function update(UpdateUserRequest $request)
 
 
 
+    // public function verifyEmail($token)
+    // {
+    //     $user = User::where('verification_token', $token)->first();
+
+    //     if (!$user) {
+    //         return view('auth.verification-failed');
+    //     }
+
+    //     $user->verified_at = now();
+    //     $user->verification_token = null;
+    //     $user->save();
+
+    //     return view('auth.verification-success', ['name' => $user->first_name]);
+    // }
+
     public function verifyEmail($token)
     {
         $user = User::where('verification_token', $token)->first();
 
-        if (!$user) {
+        if (! $user) {
             return view('auth.verification-failed');
         }
 
@@ -277,8 +305,20 @@ public function update(UpdateUserRequest $request)
         $user->verification_token = null;
         $user->save();
 
-        return view('auth.verification-success', ['name' => $user->first_name]);
+        // ✅ send notification after verification
+        try {
+            $title = "<b>Account verified ✅</b>";
+            $content = "<p>Welcome {$user->name}! Your account has been verified successfully.</p>";
+
+            $this->notifications->sendToUser($user->id, $title, $content);
+        } catch (\Throwable $e) {
+            // don't break verification page
+            Log::error('Notification after verify failed: ' . $e->getMessage());
+        }
+
+        return view('auth.verification-success', ['name' => $user->name]);
     }
+
 
     public function resendVerification()
     {
@@ -310,7 +350,7 @@ public function update(UpdateUserRequest $request)
 
     public function updatePassword(Request $request)
     {
-        try{
+        try {
             $validated = $request->validate([
                 'password' => 'required|min:8'
             ]);
@@ -326,14 +366,8 @@ public function update(UpdateUserRequest $request)
             }
             $user->password = Hash::make($validated['password']);
             $user->save();
-       return     ApiResponse::success(null,'Password has been updated successfully ',200);
-        }catch(JWTException $e){
-
+            return     ApiResponse::success(null, 'Password has been updated successfully ', 200);
+        } catch (JWTException $e) {
         }
     }
-
 }
-
-
-
-

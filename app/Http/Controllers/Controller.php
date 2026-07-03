@@ -11,4 +11,9 @@ abstract class Controller
         // return view('welcome');
         // return view('dashboard');
     }
+
+    public function getHomeData()
+    {
+        // I will return 2 mythbusters,2skil stations,
+    }
 }

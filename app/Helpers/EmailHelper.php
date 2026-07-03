@@ -18,7 +18,7 @@ class EmailHelper
      * @param array  $attachments Optional file paths for attachments
      * @param string|null $cc   CC email address
      */
-    public static function sendEmail(string $to, array $data, string $view, string $subject, array $attachments = [], ?string $cc = null): bool
+    public static function sendEmail(string $to,string $toName, array $data, string $view, string $subject, array $attachments = [], ?string $cc = null): bool
     {
         try {
             $mandrill = new ApiClient();
@@ -28,7 +28,7 @@ class EmailHelper
             Log::info("------------------1----------------");
 
             $toList = [
-                ['email' => $to, 'name' => 'Majd', 'type' => 'to']
+                ['email' => $to, 'name' => $toName, 'type' => 'to']
             ];
             Log::info("------------------2----------------");
 

@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Course;
 use App\Models\User;
-use setasign\Fpdi\Fpdi;
 use Illuminate\Support\Str;
 
 class CertificateService
@@ -16,54 +15,63 @@ class CertificateService
         $this->cloudinary = $cloudinary;
     }
 
-    public function generate(Course $course, User $user): array
+    public function generateFromImageTemplate(Course $course, User $user): array
     {
-        $templatePath = storage_path('app/tmp/template.pdf');
-        $outputPath   = storage_path(
-            'app/tmp/certificate_' . Str::uuid() . '.pdf'
-        );
-
-        // Download template PDF
-        file_put_contents($templatePath, file_get_contents($course->certificate));
-
-        $pdf = new Fpdi();
-        $pages = $pdf->setSourceFile($templatePath);
-
-        for ($page = 1; $page <= $pages; $page++) {
-            $tpl = $pdf->importPage($page);
-            $size = $pdf->getTemplateSize($tpl);
-
-            $pdf->SetAutoPageBreak(false, 0);
-            $pdf->AddPage($size['orientation'], [$size['width'], $size['height']]);
-            $pdf->useTemplate($tpl, 0, 0, $size['width'], $size['height'], true);
-
-            if ($page == ($course->certificate_name_page ?? 1)) {
-                // Use course layout or fallback
-                $fontSize = $course->certificate_name_font_size ?? 72;
-                $align    = strtoupper($course->certificate_name_align ?? 'C')[0];
-                $x        = $course->certificate_name_x ?? 0;
-                $y        = $course->certificate_name_y ?? ($size['height'] / 2);
-
-                $pdf->SetFont('Helvetica', 'B', $fontSize);
-                // $pdf->SetTextColor(255, 0, 0); // Red
-
-                $pdf->SetXY($x, $y);
-                $pdf->Cell($size['width'], $fontSize / 2, $user->name, 0, 0, $align);
-            }
+        $tmpDir = storage_path('app/tmp');
+        if (!is_dir($tmpDir)) {
+            mkdir($tmpDir, 0755, true);
         }
 
-        // Save locally
-        $pdf->Output($outputPath, 'F');
+        // template image url is stored in courses.certificate
+        $backgroundUrl = $course->certificate;
 
-        // Upload to Cloudinary
-        $upload = $this->cloudinary->uploadFile($outputPath, [
-            'folder' => 'GEA/Issued-Certificates',
+        $bgPath = $tmpDir . '/cert_bg_' . Str::uuid() . '.png';
+        $outPath = $tmpDir . '/certificate_' . Str::uuid() . '.pdf';
+
+        // download background image
+        file_put_contents($bgPath, file_get_contents($backgroundUrl));
+
+        // Decide page size/orientation
+        // If your template is landscape A4, keep this. If portrait, switch.
+        $orientation = 'L'; // 'P' for portrait
+        $w = 297; $h = 210; // A4 landscape in mm. For portrait use 210,297
+
+        $pdf = new \FPDF($orientation, 'mm', 'A4');
+        $pdf->SetAutoPageBreak(false, 0);
+        $pdf->AddPage();
+
+        // full-page background
+        $pdf->Image($bgPath, 0, 0, $w, $h);
+
+        // text config
+        $fontSize = (int)($course->certificate_name_font_size ?? 24);
+        $alignVal = $course->certificate_name_align ?? 'center';
+        $align = strtoupper(substr($alignVal, 0, 1)); // L/C/R
+
+        $x = (float)($course->certificate_name_x ?? 0);
+        $y = (float)($course->certificate_name_y ?? ($h / 2));
+
+        $pdf->SetFont('Helvetica', 'B', $fontSize);
+        $pdf->SetXY($x, $y);
+
+        // For center align, we set width to page width
+        $pdf->Cell($w, 10, $user->name, 0, 0, $align);
+
+        $pdf->Output($outPath, 'F');
+
+        // upload generated pdf
+        $courseSlug = Str::slug($course->title);
+        $upload = $this->cloudinary->uploadFile($outPath, [
+            'folder' => "Courses/{$courseSlug}/Issued",
             'resource_type' => 'raw',
         ]);
 
+        // cleanup background file (keep output path for email attachment)
+        @unlink($bgPath);
+
         return [
-            'url' => $upload['secure_url'],
-            'local_path' => $outputPath,
+            'url' => $upload['secure_url'] ?? $upload['url'] ?? null,
+            'local_path' => $outPath,
         ];
     }
 }

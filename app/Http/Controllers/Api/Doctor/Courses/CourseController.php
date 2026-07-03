@@ -522,6 +522,8 @@ class CourseController extends Controller
             return [
                 'id'        => $module->id,
                 'video'     => $module->video,
+                'title'     => $module->title,
+                'description' => $module->description,
                 'thumbnail' => $module->thumbnail,
                 'length'    => $module->length,
                 'sort_order' => $module->sort_order,
@@ -537,6 +539,7 @@ class CourseController extends Controller
             'id'          => $course->id,
             'title'       => $course->title,
             'accredite'   => $course->accredite,
+            'cme_point'  => $course->cme_point,
             'small_thumbnail' => $course->small_thumbnail,
             'big_thumbnail'   => $course->big_thumbnail,
             'interoduction'   => $course->interoduction,
@@ -549,7 +552,9 @@ class CourseController extends Controller
 
             'modules'     => $modules,
 
-            'total_length'          => $totalLengthHuman,
+            'total_length'          => "1 Hour",
+            // 'total_length'          => $totalLengthHuman,
+            
             'total_length_seconds'  => $totalSeconds,
 
             // 👇 user course extra data
@@ -561,6 +566,7 @@ class CourseController extends Controller
                 'enrolled_at'     => $userCourse->enrolled_at,
                 'started_at'      => $userCourse->started_at,
                 'completed_at'    => $userCourse->completed_at,
+                'certificate_thumbnail' => $course->certificate_thumbnail
             ] : null,
         ];
 

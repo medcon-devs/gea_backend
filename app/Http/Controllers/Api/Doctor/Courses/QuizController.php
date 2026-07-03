@@ -35,6 +35,26 @@ class QuizController extends Controller
         return ApiResponse::success($quizes, 'Quizzes fetched successfully');
     }
 
+    // public function indexByCourse(Request $request)
+    // {
+    //     try {
+    //         $validated = $request->validate([
+    //             'course_id' => 'required|integer|exists:courses,id',
+    //         ]);
+
+    //         $quizes = Quiz::with('options')
+    //             ->where('course_id', $validated['course_id'])
+    //             ->orderBy('sort_order')
+    //             ->orderBy('id')
+    //             ->get();
+
+    //         return ApiResponse::success($quizes, 'Quizzes fetched successfully');
+    //     } catch (\Illuminate\Validation\ValidationException $e) {
+    //         return ApiResponse::error('Validation error', 422, $e->errors());
+    //     } catch (\Throwable $e) {
+    //         return ApiResponse::error($e->getMessage(), 500);
+    //     }
+    // }
     public function indexByCourse(Request $request)
     {
         try {
@@ -46,7 +66,34 @@ class QuizController extends Controller
                 ->where('course_id', $validated['course_id'])
                 ->orderBy('sort_order')
                 ->orderBy('id')
-                ->get();
+                ->get()
+                ->map(function ($quiz) {
+
+                    // collect correct answers
+                    $correctAnswers = $quiz->options
+                        ->where('is_correct', true)
+                        ->pluck('option_text')
+                        ->values();
+
+                    return [
+                        'id' => $quiz->id,
+                        'course_id' => $quiz->course_id,
+                        'question' => $quiz->question,
+                        'sort_order' => $quiz->sort_order,
+
+                        'options' => $quiz->options->map(function ($opt) {
+                            return [
+                                'id' => $opt->id,
+                                'option_text' => $opt->option_text,
+                                'is_correct' => $opt->is_correct,
+                                'sort_order' => $opt->sort_order,
+                            ];
+                        }),
+
+                        // ✅ new field
+                        'correct_answers' => $correctAnswers,
+                    ];
+                });
 
             return ApiResponse::success($quizes, 'Quizzes fetched successfully');
         } catch (\Illuminate\Validation\ValidationException $e) {
@@ -55,6 +102,7 @@ class QuizController extends Controller
             return ApiResponse::error($e->getMessage(), 500);
         }
     }
+
     /**
      * POST /api/quizes
      *
@@ -263,6 +311,71 @@ class QuizController extends Controller
             );
 
             return ApiResponse::success($completion, 'Quiz marked as completed successfully');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return ApiResponse::error('Validation error', 422, $e->errors());
+        } catch (\Throwable $e) {
+            return ApiResponse::error($e->getMessage(), 500);
+        }
+    }
+
+    public function storeBulk(Request $request)
+    {
+        try {
+            $validated = $request->validate([
+                'course_id' => 'required|integer|exists:courses,id',
+                'quizes' => 'required|array|min:1',
+
+                'quizes.*.question' => 'required|string',
+                'quizes.*.sort_order' => 'nullable|integer',
+
+                'quizes.*.options' => 'required|array|min:1',
+                'quizes.*.options.*.option_text' => 'required|string',
+                'quizes.*.options.*.is_correct' => 'required|boolean',
+                'quizes.*.options.*.sort_order' => 'nullable|integer',
+
+                // Optional: allow only ONE correct for single-choice quizzes
+                'quizes.*.type' => 'nullable|in:single,multiple',
+            ]);
+
+            $created = DB::transaction(function () use ($validated) {
+
+                $createdQuizes = [];
+
+                foreach ($validated['quizes'] as $qIndex => $q) {
+
+                    // Optional: enforce "single" has exactly 1 correct
+                    if (($q['type'] ?? null) === 'single') {
+                        $correctCount = collect($q['options'])->where('is_correct', true)->count();
+                        if ($correctCount !== 1) {
+                            throw \Illuminate\Validation\ValidationException::withMessages([
+                                "quizes.$qIndex.options" => ["Single type quiz must have exactly 1 correct option."],
+                            ]);
+                        }
+                    }
+
+                    $quiz = Quiz::create([
+                        'course_id' => $validated['course_id'],
+                        'question' => $q['question'],
+                        'sort_order' => $q['sort_order'] ?? 0,
+                    ]);
+
+                    $optionsData = collect($q['options'])->map(
+                        fn($opt, $idx) => [
+                            'option_text' => $opt['option_text'],
+                            'is_correct'  => (bool) $opt['is_correct'],
+                            'sort_order'  => $opt['sort_order'] ?? ($idx + 1),
+                        ]
+                    )->all();
+
+                    $quiz->options()->createMany($optionsData);
+
+                    $createdQuizes[] = $quiz->load('options');
+                }
+
+                return $createdQuizes;
+            });
+
+            return ApiResponse::success($created, 'Quizzes created successfully', 201);
         } catch (\Illuminate\Validation\ValidationException $e) {
             return ApiResponse::error('Validation error', 422, $e->errors());
         } catch (\Throwable $e) {

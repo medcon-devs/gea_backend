@@ -304,6 +304,7 @@ class CourseActionsController extends Controller
         if ($userCourse->certificate_url) {
             return ApiResponse::success([
                 'certificate_url' => $userCourse->certificate_url,
+                'certificate_thumbnail' => $course->certificate_thumbnail,
                 'user_score'      => $userCourse->user_score,
             ], 'Answers saved successfully');
         }

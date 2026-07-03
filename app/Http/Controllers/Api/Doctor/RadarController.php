@@ -33,7 +33,9 @@ class RadarController extends Controller
                 'id' => $radar->id,
                 'banner' => $radar->banner,
                 'title' => $radar->title,
-                'content' => $radar->content,
+                'content' => "",
+                // 'content' => $radar->content,
+                'source_url' => $radar->source_url,
                 'published_at' => optional($radar->published_at)->toDateString(),
                 'categories' => $radar->categories->pluck('text')->values(),
             ];
@@ -51,7 +53,7 @@ class RadarController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'content' => ['required', 'string'], // HTML
             'published_at' => ['nullable', 'date'],
-
+            'source_url' => ['nullable', 'url', 'max:2048'], 
             'banner' => ['nullable', 'string', 'max:2048'],
             'banner_file' => ['nullable', 'image', 'max:10240'],
 
@@ -75,6 +77,7 @@ class RadarController extends Controller
         $radar = Radar::create([
             'title' => $validated['title'],
             'content' => $validated['content'],
+            'source_url' => $validated['source_url'] ?? null,
             'banner' => $validated['banner'] ?? null,
             'published_at' => $validated['published_at'] ?? null,
         ]);
@@ -123,7 +126,7 @@ class RadarController extends Controller
 
     // 1) Related by same categories
     $related = Radar::query()
-        ->select(['id', 'title', 'banner', 'published_at'])
+        ->select(['id', 'title', 'banner', 'published_at','source_url'])
         ->where('id', '!=', $radar->id)
         ->when($categoryIds->isNotEmpty(), function ($q) use ($categoryIds) {
             $q->whereHas('categories', fn ($qq) => $qq->whereIn('categories.id', $categoryIds));
@@ -138,7 +141,7 @@ class RadarController extends Controller
         $needed = 3 - $related->count();
 
         $fill = Radar::query()
-            ->select(['id', 'title', 'banner', 'published_at'])
+            ->select(['id', 'title', 'banner', 'published_at','source_url'])
             ->where('id', '!=', $radar->id)
             ->whereNotIn('id', $related->pluck('id'))
             ->inRandomOrder()
@@ -155,7 +158,7 @@ class RadarController extends Controller
         'content' => $radar->content,
         'published_at' => optional($radar->published_at)->toDateString(),
         'categories' => $radar->categories->pluck('text')->values(),
-
+        'source_url' => $radar->source_url,
         'related_articles' => $related->map(function ($r) {
             return [
                 'id' => $r->id,
@@ -184,7 +187,7 @@ class RadarController extends Controller
             'title' => ['sometimes', 'required', 'string', 'max:255'],
             'content' => ['sometimes', 'required', 'string'],
             'published_at' => ['nullable', 'date'],
-
+            'source_url' => ['nullable', 'url', 'max:2048'],
             'banner_file' => ['nullable', 'image', 'max:10240'],
             'category_ids' => ['nullable', 'array'],
             'category_ids.*' => ['integer', 'exists:categories,id'],
@@ -210,6 +213,7 @@ class RadarController extends Controller
         $radar->update([
             'title' => $validated['title'] ?? $radar->title,
             'content' => $validated['content'] ?? $radar->content,
+            'source_url' => array_key_exists('source_url', $validated) ? $validated['source_url'] : $radar->source_url,
             'banner' => $validated['banner'] ?? $radar->banner,
             'published_at' => array_key_exists('published_at', $validated)
                 ? $validated['published_at']
